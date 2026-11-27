@@ -1,70 +1,84 @@
-# VPN Router для macOS
+# VPN Router for macOS
 
-Утилита в строке меню macOS для «сплит-туннелинга»: часть трафика (конкретные сайты, IP или целые подсети) идёт через выбранный VPN, а весь остальной трафик — напрямую или через другой VPN/прокси-клиент (например Happ). Поддерживает и обратный режим — когда весь трафик по умолчанию идёт через VPN, а отдельные адреса выходят напрямую (удобно в поездках, где без VPN почти ничего не работает).
+**Русская версия: [README.ru.md](README.ru.md)**
 
-Приложение написано на Swift/SwiftUI как нативный macOS-агент (без значка в Dock, только иконка в строке меню) и работает поверх стандартных системных VPN-подключений macOS — никакого отдельного VPN-протокола оно само не реализует, а просто прописывает/убирает маршруты в таблице маршрутизации (`route`) для тех хостов и подсетей, которые вы укажете.
+A macOS menu bar utility for VPN split tunneling: specific sites, IP addresses, or whole subnets go through a chosen VPN, while everything else goes either straight to the internet or through a different VPN/proxy client (e.g. Happ). It also supports an inversion mode, where all traffic goes through a VPN by default and only selected addresses bypass it — handy when travelling somewhere that almost nothing works without a VPN.
 
-## Возможности
+The app is written in Swift/SwiftUI as a native macOS agent (no Dock icon, menu bar only) and works on top of macOS's own VPN connections — it doesn't implement any VPN protocol itself, it just adds/removes entries in the routing table (`route`) for the hosts and subnets you specify.
 
-- Автоматически находит подключённые VPN: обычные профили из Системных настроек (L2TP, IKEv2 старого образца через `scutil`), новые упрощённые IKEv2-профили (через `ipsec0`), и сторонние TUN-клиенты вроде Happ/Xray (через `lsof` по имени процесса).
-- Для каждого сайта, IP или подсети (`192.168.10.0/24`) можно выбрать, через какой VPN он должен открываться — остальной трафик идёт как обычно.
-- Отдельная настройка «куда идёт весь остальной трафик по умолчанию»: напрямую, через конкретный VPN, или через второй VPN-клиент — так можно одновременно использовать два разных VPN-подключения для разных задач.
-- Режим инверсии для поездок: весь трафик по умолчанию через VPN, а исключения — напрямую.
-- Автоматически переприменяет сохранённые маршруты при смене сети (Wi-Fi/Ethernet/подключение-отключение VPN).
-- Автоматический подбор MTU для VPN-интерфейса (бинарный поиск по `ping -D`), чтобы сайты не зависали из-за фрагментации пакетов.
-- Работает без постоянных запросов пароля: привилегированные команды `route` выполняются через ограниченное правило `sudo NOPASSWD`, которое вы один раз настраиваете сами (см. ниже).
+## Features
 
-## Требования
+- Automatically detects connected VPNs: classic profiles from System Settings (L2TP, older-style IKEv2 via `scutil`), new simplified IKEv2 profiles (via `ipsec0`), and third-party TUN clients such as Happ/Xray (via `lsof` on the process name).
+- For every site, IP, or subnet (`192.168.10.0/24`) you can pick which VPN it should go through — everything else is unaffected.
+- A separate setting for "where the rest of the traffic goes by default": straight to the internet, through a specific VPN, or through a second VPN client — so you can use two different VPN connections for different purposes at the same time.
+- Inversion mode for travel: all traffic goes through a VPN by default, and exceptions go straight through.
+- Automatically reapplies saved routes whenever the network changes (Wi-Fi/Ethernet, VPN connect/disconnect).
+- Automatic MTU discovery for a VPN interface (binary search using `ping -D`), so sites don't hang because of packet fragmentation.
+- Works without repeated password prompts: privileged `route` commands run through a scoped `sudo NOPASSWD` rule that you set up once yourself (see below).
 
-- macOS 12 (Monterey) или новее.
-- Xcode Command Line Tools: `xcode-select --install`.
-- Один или несколько уже настроенных VPN-подключений в Системных настройках (или сторонний TUN-клиент вроде Happ).
+## Download
 
-## Сборка
+Prebuilt, ready-to-run builds are published on the [Releases page](../../releases) — just download `VpnRouterMac.app.zip`, unzip it, and move `VpnRouterMac.app` to `/Applications` (or run it from anywhere).
+
+The app isn't signed or notarized by Apple, so Gatekeeper will refuse to open it the first time with "cannot be opened because it is from an unidentified developer." To run it anyway, either right-click (Control-click) the app and choose **Open**, or clear the quarantine flag once from Terminal:
 
 ```bash
-git clone <ссылка на этот репозиторий>
+xattr -cr /path/to/VpnRouterMac.app
+```
+
+If you'd rather not run a downloaded binary, build it yourself from source below — it's a small, readable Swift project.
+
+## Requirements
+
+- macOS 12 (Monterey) or later.
+- Xcode Command Line Tools: `xcode-select --install`.
+- One or more VPN connections already configured in System Settings (or a third-party TUN client such as Happ).
+
+## Building
+
+```bash
+git clone <this repository's URL>
 cd VpnRouterMac
-./build.sh          # соберёт бинарник в .build/release/VpnRouterMac
-./package_app.sh     # соберёт VpnRouterMac.app рядом
+./build.sh          # builds the binary at .build/release/VpnRouterMac
+./package_app.sh     # packages VpnRouterMac.app next to it
 open VpnRouterMac.app
 ```
 
-Перетащите `VpnRouterMac.app` в `/Applications`, если хотите запускать его как обычное приложение.
+Drag `VpnRouterMac.app` into `/Applications` if you want to run it like a regular app.
 
-## Один раз: разрешить приложению менять маршруты без пароля
+## One-time setup: let the app change routes without a password prompt
 
-Без этого шага приложение будет работать, но каждое изменение маршрута будет показывать системный диалог с паролем администратора. Чтобы этого избежать, разрешите команде `/sbin/route` выполняться без пароля — **только для неё одной**, остальной `sudo` останется как был:
+Without this step the app still works, but every route change pops up the system administrator password dialog. To avoid that, allow `/sbin/route` — **and only that command** — to run without a password; the rest of `sudo` is untouched:
 
 ```bash
 echo "$(whoami) ALL=(root) NOPASSWD: /sbin/route" | sudo tee /etc/sudoers.d/vpnroutermac
 sudo chmod 440 /etc/sudoers.d/vpnroutermac
 ```
 
-MTU по-прежнему будет спрашивать пароль при нажатии «Применить»/«Подобрать автоматически» — это нормально, так как `ifconfig` не входит в это правило.
+MTU changes will still prompt for a password when you click "Apply"/"Auto-detect" — that's expected, since `ifconfig` isn't covered by this rule.
 
-## Использование
+## Usage
 
-1. Откройте иконку приложения в строке меню.
-2. В разделе «Остальной трафик:» выберите, куда должен идти весь трафик по умолчанию: «Напрямую (без VPN)» или один из обнаруженных VPN.
-3. В поле ввода впишите сайт, IP-адрес или подсеть (`192.168.10.0/24`), выберите нужный VPN в «Для сайтов ниже:» и нажмите «Сохранить».
-4. Список «Настроенные маршруты» сохраняется между запусками и автоматически переприменяется при смене сети.
-5. Двойной клик по строке в списке — редактирование записи.
+1. Open the app's icon in the menu bar.
+2. Under "Default traffic" ("Остальной трафик:"), choose where all traffic should go by default: "Direct (no VPN)" or one of the detected VPNs.
+3. In the input field, type a site, IP address, or subnet (`192.168.10.0/24`), pick the VPN for it under "For the sites below" ("Для сайтов ниже:"), and click "Save" ("Сохранить").
+4. The "Configured routes" list is saved between launches and reapplied automatically whenever the network changes.
+5. Double-click a row in the list to edit it.
 
-## Как это работает
+## How it works
 
-- Поиск VPN-подключений: `scutil --nc list` + `scutil --nc status <имя>` (классические профили), `ifconfig ipsec0` (новые IKEv2-профили из упрощённого экрана Системных настроек, которые `scutil`/`networksetup` не показывают), и `lsof -p <pid>` по процессу стороннего TUN-клиента (Happ и подобные) — для них интерфейс ищется напрямую, так как такие клиенты не регистрируются в системных VPN-службах вообще.
-- Маршруты: `route add -host <ip> <шлюз-или-интерфейс>` для отдельных адресов и `route add -net <сеть>/<маска> <шлюз-или-интерфейс>` для подсетей.
-- Если какой-то VPN перехватывает маршрут по умолчанию целиком (full-tunnel), приложение фоном возвращает обычный шлюз, если выбран режим «напрямую» — чтобы не весь трафик шёл в VPN без вашего ведома.
-- Привилегированные команды сначала пробуют выполниться тихо (`sudo -n`), и только явные действия пользователя (сохранение маршрута, применение MTU) при необходимости показывают системный диалог пароля — автоматические фоновые проверки никогда не всплывают диалогом.
+- Finding VPNs: `scutil --nc list` + `scutil --nc status <name>` (classic profiles), `ifconfig ipsec0` (new IKEv2 profiles from the simplified System Settings VPN screen, which `scutil`/`networksetup` don't show), and `lsof -p <pid>` on a third-party TUN client's process (Happ and similar) — for those, the interface is found directly, since such clients don't register with any macOS VPN service at all.
+- Routes: `route add -host <ip> <gateway-or-interface>` for single addresses, and `route add -net <network>/<mask> <gateway-or-interface>` for subnets.
+- If a VPN hijacks the default route entirely (full-tunnel), the app restores the regular gateway in the background whenever "direct" is the chosen default — so traffic doesn't silently all end up going through the VPN.
+- Privileged commands are first attempted silently (`sudo -n`); only explicit user actions (saving a route, applying MTU) fall back to the system password dialog when needed — automatic background checks never pop one up.
 
-## Известные ограничения
+## Known limitations
 
-- В коде есть константа `"Faktorium"` — так называлось личное IKEv2-подключение автора; если у вас есть «новый» IKEv2-профиль (через упрощённый экран VPN в Системных настройках), переименуйте эту строку в `VpnCore.swift` (`detectSystemIkev2()`) под своё имя подключения, либо просто используйте её как есть — название не влияет на работу маршрутов, это только подпись в интерфейсе.
-- Детект стороннего TUN-клиента (Happ и подобные) ищет процесс с «happ» в имени и его открытый `utun`-интерфейс через `lsof`; для другого клиента нужно будет поменять строку поиска в `detectGenericTunnels()`.
-- Приложение не поднимает и не настраивает сами VPN-подключения — только управляет маршрутизацией поверх уже работающих.
-- Требуются права администратора для изменения таблицы маршрутизации (это ограничение macOS, а не приложения).
+- The code has a hardcoded string `"Faktorium"` — that's the author's personal IKEv2 connection name; if you have a "new-style" IKEv2 profile (from the simplified VPN screen in System Settings), rename that string in `VpnCore.swift` (`detectSystemIkev2()`) to match your own connection, or just leave it — the name doesn't affect routing, it's only a label in the UI.
+- Detection of a third-party TUN client (Happ and similar) looks for a process with "happ" in its name and its open `utun` interface via `lsof`; for a different client, change the search string in `detectGenericTunnels()`.
+- The app doesn't create or configure VPN connections themselves — it only manages routing on top of ones that are already working.
+- Administrator privileges are required to change the routing table (a macOS restriction, not the app's).
 
-## Лицензия
+## License
 
-MIT — делайте с кодом что хотите, см. [LICENSE](LICENSE).
+MIT — do whatever you want with the code, see [LICENSE](LICENSE).

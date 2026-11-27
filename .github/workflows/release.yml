@@ -1,0 +1,32 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: macos-14
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build
+        run: ./build.sh
+
+      - name: Package .app
+        run: ./package_app.sh
+
+      - name: Zip app bundle
+        run: ditto -c -k --sequesterRsrc --keepParent VpnRouterMac.app VpnRouterMac.app.zip
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: VpnRouterMac.app.zip
+          generate_release_notes: true
